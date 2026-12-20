@@ -1,0 +1,16 @@
+Groove Desktop 1.4.1
+
+1. Extract the entire ZIP to a folder you want to keep.
+2. Open Groove.exe on Windows 10 or 11 with .NET Framework 4.8.
+3. Play music in Spotify. Groove shows the compact controls and song title.
+4. To start Groove automatically after signing in, select Start with Windows
+   from the Groove tray menu. Groove stays in the tray when Spotify is closed.
+
+Online lyric lookup is optional and requires internet access. Retrieved
+lyrics are cached locally for offline use. You can also load an LRC file.
+Spotify must expose its Windows media session for reliable timing and seeking.
+
+This portable build has no Sentry destination configured and does not send
+Sentry events. Maintainers can build the optional Sentry version from source.
+
+See LICENSE and NOTICE.md for distribution and attribution information.

@@ -42,6 +42,8 @@ partial class Groove : Form {
     double seekPreview=0;
     string seekKey="", seekNotice="";
     System.Windows.Forms.Timer noticeTimer=new System.Windows.Forms.Timer();
+    System.Windows.Forms.Timer spotifyTimer=new System.Windows.Forms.Timer();
+    bool spotifyWasRunning=true;
     double manualPosition=0;
     DateTime manualAnchor;
     readonly string settingsPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GrooveDesktop","settings.json");
@@ -51,15 +53,31 @@ partial class Groove : Form {
     DateTime lastPoll=DateTime.MinValue;
     string fallbackTitle="";
     HashSet<string> requested=new HashSet<string>();
+    DateTime nextLyricsRetry=DateTime.MaxValue;
     Dictionary<string,List<Line>> lyricCache=new Dictionary<string,List<Line>>();
-    class Line { public double Time; public string Text; }
+    public class Line { public double Time; public string Text; }
+    string LyricsCachePath { get { return Path.Combine(Path.GetDirectoryName(settingsPath),"lyrics-cache.json"); } }
+    void ReadLyricsCache() {
+        try {
+            if(!File.Exists(LyricsCachePath)) return;
+            var data=new JavaScriptSerializer().Deserialize<Dictionary<string,List<Line>>>(File.ReadAllText(LyricsCachePath));
+            if(data!=null) foreach(var entry in data) if(entry.Value!=null) lyricCache[entry.Key]=entry.Value;
+        } catch {}
+    }
+    void SaveLyricsCache() {
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(LyricsCachePath));
+            File.WriteAllText(LyricsCachePath,new JavaScriptSerializer().Serialize(lyricCache));
+        } catch {}
+    }
     static Stream Resource(string name) { return Assembly.GetExecutingAssembly().GetManifestResourceStream(name); }
     public Groove() {
         ReadSettings();
+        ReadLyricsCache();
         Text="Groove Desktop";
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.Manual;
-        Size=new Size(300,54);
+        Size=new Size(300,82);
         var area=Screen.PrimaryScreen.WorkingArea;
         Location=new Point(Math.Max(area.Left,area.Right-Size.Width-24),Math.Max(area.Top,area.Bottom-Size.Height-24));
         BackColor=OverlayColors.Key; TransparencyKey=OverlayColors.Key; Opacity=.90;
@@ -88,8 +106,10 @@ partial class Groove : Form {
         Deactivate+=delegate { if(!compact) { collapseTimer.Stop(); collapseTimer.Start(); } };
         Move+=delegate { UpdateLyricOverlay(); };
         VisibleChanged+=delegate { UpdateLyricOverlay(); };
-        Shown+=delegate { monitor.Start(); timer.Start(); };
-        FormClosed+=delegate { SaveSettings(); timer.Stop(); noticeTimer.Dispose(); collapseTimer.Dispose(); lyricOverlay.Dispose(); monitor.Dispose(); tray.Visible=false; tray.Dispose(); DisposeArtworkStyles(); if(art!=fallback) art.Dispose(); fallback.Dispose(); };
+        spotifyTimer.Interval=3000;
+        spotifyTimer.Tick+=delegate { CheckSpotify(); };
+        Shown+=delegate { monitor.Start(); timer.Start(); spotifyTimer.Start(); CheckSpotify(); };
+        FormClosed+=delegate { SaveSettings(); timer.Stop(); spotifyTimer.Dispose(); noticeTimer.Dispose(); collapseTimer.Dispose(); lyricOverlay.Dispose(); monitor.Dispose(); tray.Visible=false; tray.Dispose(); DisposeArtworkStyles(); if(art!=fallback) art.Dispose(); fallback.Dispose(); };
         KeyPreview=true;
         KeyDown+=delegate(object o,KeyEventArgs e) {
             if(e.KeyCode==Keys.Escape) { if(theatre) ToggleTheatre(); else Close(); }
@@ -149,6 +169,8 @@ partial class Groove : Form {
         menu.Items.Add("Full-screen lyrics",null,delegate { ShowPlayer(); if(!theatre) ToggleTheatre(); });
         menu.Items.Add("Play / pause",null,delegate { Command("toggle"); });
         menu.Items.Add("Next track",null,delegate { Command("next"); });
+        var startup=(ToolStripMenuItem)menu.Items.Add("Start with Windows",null,delegate { ToggleStartup(); });
+        menu.Opening+=delegate { startup.Checked=StartupEnabled(); };
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit Groove",null,delegate { Close(); });
         tray.ContextMenuStrip=menu;
@@ -179,7 +201,7 @@ partial class Groove : Form {
                 UpdateArtworkStyles();
                 duration=snapshot.Duration;
                 changed=true;
-                if(onlineLyrics) FetchLyrics();
+                if(onlineLyrics || lyricCache.ContainsKey(key)) FetchLyrics();
                 else if(source=="Spotify") OfferOnlineLyrics();
             }
             bool np=snapshot.Playing;
@@ -201,12 +223,16 @@ partial class Groove : Form {
                     playing=sep>=0; position=0; duration=0; received=DateTime.UtcNow;
                     if(art!=fallback) art.Dispose(); art=fallback; changed=true;
                     UpdateArtworkStyles();
-                    if(onlineLyrics) FetchLyrics();
+                    if(onlineLyrics || lyricCache.ContainsKey(key)) FetchLyrics();
                     else if(sep>=0) OfferOnlineLyrics();
                 }
             }
         }
         int interval=manualClock && manualRunning && lyrics?1000:(!sessionAvailable?5000:(!lowPower && playing?250:(lyrics && playing?1000:15000)));
+        if(onlineLyrics && key.Length>0 && lyricKey==key && DateTime.UtcNow>=nextLyricsRetry) {
+            nextLyricsRetry=DateTime.MaxValue;
+            FetchLyrics();
+        }
         if(timer.Interval!=interval) timer.Interval=interval;
         UpdateLyricOverlay();
         if(theatre || (lyrics && (playing || manualRunning)) || (!lowPower && playing) || changed) Invalidate();
@@ -265,7 +291,7 @@ partial class Groove : Form {
             promptQueued=false;
             if(askedOnline || IsDisposed || !Visible) return;
             askedOnline=true;
-            onlineConsent=MessageBox.Show(this,"Automatically look up synced lyrics on LRCLIB? Song titles and artist names will be sent to LRCLIB.","Spotify lyrics",MessageBoxButtons.YesNo)==DialogResult.Yes;
+            onlineConsent=MessageBox.Show(this,"Automatically look up synced lyrics on LRCLIB? Song titles and artist names will be sent to LRCLIB. Retrieved lyrics are cached on this computer for offline use.","Spotify lyrics",MessageBoxButtons.YesNo)==DialogResult.Yes;
             onlineLyrics=onlineConsent;
             if(onlineLyrics) { lyrics=true; if(!compact && !theatre) Size=new Size(680,460); UpdateLyricOverlay(); }
             SaveSettings();
@@ -368,6 +394,7 @@ partial class Groove : Form {
     }
     void FetchLyrics() {
         string k=key, t=title, a=artist;
+        nextLyricsRetry=DateTime.MaxValue;
         double seconds=duration;
         if(k.Length==0 || t.Length==0 || a.Length==0) { lyricStatus="Waiting for song and artist information."; Invalidate(); return; }
         if(lyricCache.ContainsKey(k)) { lines=lyricCache[k]; lyricKey=k; lyricStatus=""; Invalidate(); return; }
@@ -380,8 +407,17 @@ partial class Groove : Form {
             catch { result=new List<Line>(); status="Could not look up lyrics."; }
             try { BeginInvoke((MethodInvoker)delegate {
                 requested.Remove(k);
-                if(result.Count>0) lyricCache[k]=result;
-                if(key==k) { lines=result; lyricKey=k; lyricStatus=status; UpdateLyricOverlay(); Invalidate(); }
+                if(result.Count>0) {
+                    if(lyricCache.Count>=100 && !lyricCache.ContainsKey(k)) lyricCache.Clear();
+                    lyricCache[k]=result;
+                    SaveLyricsCache();
+                }
+                if(key==k) {
+                    lines=result; lyricKey=k; lyricStatus=status;
+                    if(status=="Cannot reach LRCLIB. Check your connection.")
+                        nextLyricsRetry=DateTime.UtcNow.AddSeconds(30);
+                    UpdateLyricOverlay(); Invalidate();
+                }
             }); } catch {}
         });
     }
@@ -410,7 +446,7 @@ partial class Groove : Form {
         m.Items.Add(compact?"Expand player":"Compact player",null,delegate { ToggleCompact(); });
         m.Items.Add("Load LRC lyrics…",null,delegate { LoadLyrics(); });
         var online=(ToolStripMenuItem)m.Items.Add("Look up lyrics on LRCLIB",null,delegate {
-            if(!onlineLyrics && !onlineConsent && MessageBox.Show(this,"Send song titles and artist names to LRCLIB to look up synchronized lyrics?","Online lyrics",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
+            if(!onlineLyrics && !onlineConsent && MessageBox.Show(this,"Send song titles and artist names to LRCLIB to look up synchronized lyrics? Retrieved lyrics are cached locally for offline use.","Online lyrics",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
             if(!onlineLyrics) { onlineConsent=true; askedOnline=true; }
             onlineLyrics=!onlineLyrics;
             if(onlineLyrics) {
@@ -430,6 +466,8 @@ partial class Groove : Form {
         timing.DropDownItems.Add("Reset timing",null,delegate { lyricOffset=0; SaveSettings(); Invalidate(); });
         m.Items.Add(timing);
         m.Items.Add("Export lock-screen image…",null,delegate { ExportSnapshot(); });
+        var startup=(ToolStripMenuItem)m.Items.Add("Start with Windows",null,delegate { ToggleStartup(); });
+        startup.Checked=StartupEnabled();
         if(!sessionAvailable && key.Length>0) {
             m.Items.Add("Start lyric timer from beginning",null,delegate {
                 manualClock=true; manualRunning=true; manualPosition=0; manualAnchor=DateTime.UtcNow;
@@ -521,6 +559,9 @@ partial class Groove : Form {
     }
     string Clock(double s) { return ((int)s/60)+":"+((int)s%60).ToString("00"); }
     [STAThread] static void Main() {
+        bool firstInstance;
+        using(var instance=new Mutex(true,@"Local\GrooveDesktop",out firstInstance)) {
+        if(!firstInstance) return;
         // The Framework compiler can otherwise select an older TLS default.
         ServicePointManager.SecurityProtocol=(SecurityProtocolType)3072;
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
@@ -533,7 +574,7 @@ partial class Groove : Form {
                 options.IsGlobalModeEnabled=true;
                 options.SendDefaultPii=false;
                 options.TracesSampleRate=0.1;
-                options.Release="groove-desktop@1.4.0";
+                options.Release="groove-desktop@1.4.1";
             })) {
                 if(Environment.GetEnvironmentVariable("GROOVE_SENTRY_TEST")=="1") {
                     Sentry.SentrySdk.CaptureMessage("Groove Sentry setup test");
@@ -555,5 +596,6 @@ partial class Groove : Form {
         }
 #endif
         Application.Run(new Groove());
+        }
     }
 }

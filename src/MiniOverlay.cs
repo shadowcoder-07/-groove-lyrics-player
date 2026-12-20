@@ -12,6 +12,16 @@ static class OverlayColors {
 }
 
 partial class Groove {
+    void CheckSpotify() {
+        bool running=false;
+        try {
+            foreach(var p in Process.GetProcessesByName("Spotify")) { running=true; p.Dispose(); }
+        } catch { return; }
+        if(running==spotifyWasRunning) return;
+        spotifyWasRunning=running;
+        if(running) { if(!Visible) Show(); }
+        else { if(theatre) ToggleTheatre(); if(!compact) CollapsePlayer(); Hide(); }
+    }
     bool miniDragging;
     Point miniDragPointer;
     Rectangle miniDragBounds;
@@ -69,8 +79,8 @@ partial class Groove {
         TopMost=true;
         var area=Screen.FromRectangle(miniBounds).WorkingArea;
         int x=Math.Max(area.Left,Math.Min(miniBounds.X,area.Right-300));
-        int y=Math.Max(area.Top+60,Math.Min(miniBounds.Y,area.Bottom-54));
-        Bounds=new Rectangle(x,y,300,54);
+        int y=Math.Max(area.Top+60,Math.Min(miniBounds.Y,area.Bottom-82));
+        Bounds=new Rectangle(x,y,300,82);
         miniBounds=Bounds;
         UpdateLyricOverlay(); Invalidate();
     }
@@ -104,6 +114,8 @@ partial class Groove {
         using(var p=Round(new Rectangle(10,39,280,13),6))
         using(var b=new SolidBrush(Color.FromArgb(36,34,49))) g.FillPath(b,p);
         DrawSeekBar(g); DrawSeekOverlay(g);
+        Fill(g,new Rectangle(10,55,280,24),Color.FromArgb(37,34,49),11);
+        Fit(g,title,new Rectangle(20,55,260,24),13,Color.White,FontStyle.Regular);
     }
     void MiniButton(Graphics g,int x,string icon,bool primary) {
         if(primary) {

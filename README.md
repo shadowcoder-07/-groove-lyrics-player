@@ -27,6 +27,8 @@ Groove targets Windows 10/11 with .NET Framework 4.x. Windows 10/11 systems with
 
 Click or drag the seek bar to move within a song. After selecting it, use Left/Right for five-second adjustments or Home/End for the track boundaries.
 
+To show Groove automatically when Spotify starts, enable **Start with Windows** from Groove's tray menu once. Groove stays in the tray when Spotify is closed and shows the compact player when Spotify starts. Keep the application in the same location while this option is enabled.
+
 ## Build from source
 
 From Windows PowerShell, run
@@ -42,7 +44,7 @@ The build uses the C# compiler included with .NET Framework and writes `dist/Gro
 
 Groove reads Windows media sessions. Spotify must expose a session and support seeking for the corresponding controls to work. If Windows denies access, Groove can try the Spotify window title, which may lack timing, artwork, and reliable playback status. Check **Options → Playback status** for details.
 
-Online lyrics are opt-in. When enabled, the song title and artist are sent to LRCLIB. Its lyrics may differ from Spotify's and may be unavailable for some songs. Groove does not collect Spotify passwords or API keys.
+Online lyrics are opt-in. When enabled, the song title and artist are sent to LRCLIB. Retrieved lyrics are cached locally for offline playback. New lyric lookups require an internet connection. Its lyrics may differ from Spotify's and may be unavailable for some songs. Groove does not collect Spotify passwords or API keys.
 
 The Windows sign-in screen is managed by Windows. Groove's full-screen view runs on the unlocked desktop, and its lock-screen export is a static image.
 

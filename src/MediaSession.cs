@@ -35,6 +35,7 @@ sealed class MediaMonitor : IDisposable {
     object manager, session;
     string artKey="";
     byte[] art;
+    int consecutiveFailures;
 
     public void Start() {
         worker=new Thread(Run);
@@ -182,6 +183,7 @@ sealed class MediaMonitor : IDisposable {
                     }
                 }
                 var state=Read();
+                consecutiveFailures=0;
                 Status=state==null?"No Windows media session":"Windows media session connected";
                 bool notify;
                 lock(sync) {
@@ -197,10 +199,16 @@ sealed class MediaMonitor : IDisposable {
                 Status=error.GetBaseException() is UnauthorizedAccessException?
                     "Windows denied access to media timing":"Windows media session unavailable";
                 manager=null; session=null;
-                bool notify;
-                lock(sync) { notify=latest!=null; latest=null; commands.Clear(); }
+                // Windows can briefly lose its media session while Spotify changes state.
+                // Retry promptly and retain the last snapshot during a transient failure.
+                consecutiveFailures++;
+                bool notify=false;
+                lock(sync) {
+                    if(consecutiveFailures>=3) { notify=latest!=null; latest=null; }
+                    commands.Clear();
+                }
                 if(notify && Changed!=null) Changed();
-                wake.WaitOne(30000);
+                wake.WaitOne(5000);
             }
         }
     }

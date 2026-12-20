@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1
+
+- Show the current song title in the compact player.
+- Cache retrieved lyrics for offline use and retry failed online lookups.
+- Recover faster from temporary Windows media-session failures.
+- Add a Start with Windows option to show Groove when Spotify starts.
+- Add an optional Sentry build for maintainers.
+
 ## 1.4
 
 - Added a small translucent controller and click-through lyric overlay.
