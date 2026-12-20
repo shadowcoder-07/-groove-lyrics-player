@@ -523,6 +523,37 @@ partial class Groove : Form {
     [STAThread] static void Main() {
         // The Framework compiler can otherwise select an older TLS default.
         ServicePointManager.SecurityProtocol=(SecurityProtocolType)3072;
-        Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false); Application.Run(new Groove());
+        Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+#if SENTRY
+        string dsn=Environment.GetEnvironmentVariable("SENTRY_DSN");
+        if(!String.IsNullOrWhiteSpace(dsn)) {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            using(Sentry.SentrySdk.Init(options => {
+                options.Dsn=dsn;
+                options.IsGlobalModeEnabled=true;
+                options.SendDefaultPii=false;
+                options.TracesSampleRate=0.1;
+                options.Release="groove-desktop@1.4.0";
+            })) {
+                if(Environment.GetEnvironmentVariable("GROOVE_SENTRY_TEST")=="1") {
+                    Sentry.SentrySdk.CaptureMessage("Groove Sentry setup test");
+                    Sentry.SentrySdk.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                    return;
+                }
+                var startup=Sentry.SentrySdk.StartTransaction("Groove startup", "ui.load");
+                Groove form;
+                try {
+                    form=new Groove();
+                    startup.Finish();
+                } catch(Exception ex) {
+                    startup.Finish(ex);
+                    throw;
+                }
+                Application.Run(form);
+            }
+            return;
+        }
+#endif
+        Application.Run(new Groove());
     }
 }
